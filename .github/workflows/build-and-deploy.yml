@@ -13,6 +13,7 @@ jobs:
   build-and-deploy:
     runs-on:
       labels: ${{ inputs.runner }}
+    environment: build-and-deploy
     container:
       image: ghcr.io/cncf/contribcard
       options: --user root

@@ -1,3 +1,5 @@
+name: Build and deploy
+
 on:
   workflow_call:
     inputs:
@@ -8,24 +10,46 @@ on:
         type: string
         required: false
         default: ubuntu-latest-16-cores
+    secrets:
+      GH_TOKENS:
+        required: true
+      BASE_CACHE_DB_USERNAME:
+        required: true
+      BASE_CACHE_DB_PASSWORD:
+        required: true
+      AWS_REGION:
+        required: true
+      AWS_ACCESS_KEY_ID:
+        required: true
+      AWS_SECRET_ACCESS_KEY:
+        required: true
+
+permissions: {}
 
 jobs:
   build-and-deploy:
     runs-on:
       labels: ${{ inputs.runner }}
+    timeout-minutes: 180 # CNCF builds take up to ~80 min
+    permissions:
+      contents: read
     environment: build-and-deploy
+    env:
+      PROJECT: ${{ inputs.project }}
     container:
       image: ghcr.io/cncf/contribcard
       options: --user root
     steps:
       - name: Checkout this repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@a37ce9120846195fa4ece8f58b268e6043cb2f26 # v3.7.0
+        with:
+          persist-credentials: false
 
       - name: Install tar in container (needed for the cache)
         run: apk add --update --no-progress tar
 
       - name: Setup cache
-        uses: actions/cache@v3
+        uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c # v3.5.0
         with:
           path: /tmp/contribcard-cache
           key: contribcard-cache-${{ inputs.project }}-${{ github.sha }}-${{ github.run_id }}
@@ -35,16 +59,18 @@ jobs:
       - name: Build site
         env:
           GITHUB_TOKENS: ${{ secrets.GH_TOKENS }}
+          BASE_CACHE_DB_USERNAME: ${{ secrets.BASE_CACHE_DB_USERNAME }}
+          BASE_CACHE_DB_PASSWORD: ${{ secrets.BASE_CACHE_DB_PASSWORD }}
           RUST_LOG: "contribcard=debug"
         run: |
           contribcard build \
-            --name ${{ inputs.project }} \
-            --settings-file ./${{ inputs.project }}/settings.yml \
-            --cache-dir /tmp/contribcard-cache \
-            --base-cache-db-url https://d2j6qp8jhspooo.cloudfront.net/${{ inputs.project }}.db \
-            --base-cache-db-username ${{ secrets.BASE_CACHE_DB_USERNAME }} \
-            --base-cache-db-password ${{ secrets.BASE_CACHE_DB_PASSWORD }} \
-            --output-dir /tmp/contribcard
+            --name="$PROJECT" \
+            --settings-file="./${PROJECT}/settings.yml" \
+            --cache-dir=/tmp/contribcard-cache \
+            --base-cache-db-url="https://d2j6qp8jhspooo.cloudfront.net/${PROJECT}.db" \
+            --base-cache-db-username="$BASE_CACHE_DB_USERNAME" \
+            --base-cache-db-password="$BASE_CACHE_DB_PASSWORD" \
+            --output-dir=/tmp/contribcard
 
       - name: Deploy site
         env:
@@ -53,5 +79,5 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         run: |
           contribcard deploy s3 \
-            --bucket contribcard-${{ inputs.project }} \
-            --content-dir /tmp/contribcard
+            --bucket="contribcard-${PROJECT}" \
+            --content-dir=/tmp/contribcard
